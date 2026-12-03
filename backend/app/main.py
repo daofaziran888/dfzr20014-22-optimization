@@ -5,16 +5,30 @@
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.delivery_ledger import reconcile_delivered
 from app.dispatch_feature import router as feature_router
 from app.intake import router as intake_router
 from app.config import settings
 from app.routers import ROUTERS
 from app.store import store
 
-app = FastAPI(title="物流承运商招标调度服务", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """启动时给历史“已送达”投递补持久化运单，保证重启后仍可按业务编号查到。"""
+    try:
+        reconcile_delivered()
+    except Exception:  # noqa: BLE001 - startup must not fail on legacy data
+        pass
+    yield
+
+
+app = FastAPI(title="物流承运商招标调度服务", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,6 +37,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 @app.get("/api/health")
 def health() -> dict[str, object]:

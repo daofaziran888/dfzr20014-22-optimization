@@ -1,11 +1,14 @@
-"""调度指令领域服务：货源匹配后下发调度，action完成后自动生成电子运单。"""
+"""调度指令领域服务：货源匹配后下发调度，action完成后自动生成电子运单。
+
+运单生成以业务编号（``业务编号``）为幂等键：同一条投递无论被重试、接管还是重投，
+都只会绑定同一张电子运单，并携带可追查的送达回执号。
+"""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 from typing import Any
 
+from app import delivery_ledger
 from app.services.base import BaseModuleService
-from app.store import store
 
 
 class DispatchService(BaseModuleService):
@@ -13,7 +16,10 @@ class DispatchService(BaseModuleService):
     ENTITY = "调度单"
     OPERATION_TERM = "下发调度"
     ACTION_HOLD = None
-    LIST_FIELDS = ["承运商", "分配运单", "车辆编号", "发车时间", "登记编号", "负责人", "生效版本", "备注说明"]
+    LIST_FIELDS = [
+        "承运商", "分配运单", "车辆编号", "发车时间", "登记编号",
+        "业务编号", "运单编号", "送达回执号", "负责人", "生效版本", "备注说明",
+    ]
     REQUIRED_FIELDS = ["承运商", "分配运单", "车辆编号", "发车时间"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"下发调度": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
@@ -24,28 +30,6 @@ class DispatchService(BaseModuleService):
             self._generate_waybill_and_tracking(entry)
 
     def _generate_waybill_and_tracking(self, dispatch_entry: dict[str, Any]) -> None:
-        departure = dispatch_entry.get("发车时间", datetime.now().strftime("%Y-%m-%d %H:%M"))
-        try:
-            dep_dt = datetime.strptime(str(departure), "%Y-%m-%d %H:%M")
-        except ValueError:
-            dep_dt = datetime.now()
-        eta = dep_dt + timedelta(hours=48)
-
-        with store.edit("waybill"):
-            wb_rows = store.rows("waybill")
-            wb_id = max((int(r.get("id", 0)) for r in wb_rows), default=0) + 1
-            waybill = {
-                "id": wb_id,
-                "调度单号": str(dispatch_entry.get("id", "")),
-                "实际装车时间": departure,
-                "预计到达": eta.strftime("%Y-%m-%d %H:%M"),
-                "签收状态": "未签收",
-                "登记编号": f"WAYB-{wb_id:04d}",
-                "负责人": dispatch_entry.get("负责人", ""),
-                "生效版本": "v1",
-                "备注说明": f"调度单{dispatch_entry.get('id')}自动生成",
-                "status": "草稿",
-                "pending": True,
-                "abnormal": False,
-            }
-            wb_rows.append(waybill)
+        waybill = delivery_ledger.ensure_waybill_for_dispatch(dispatch_entry)
+        if dispatch_entry.get("送达回执号") and not waybill.get("送达回执号"):
+            waybill["送达回执号"] = dispatch_entry["送达回执号"]

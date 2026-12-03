@@ -183,6 +183,16 @@ class DispatchInput(Intake):
         alias='备注说明',
         default=None,
     )
+    field_9: str | None = Field(
+        alias='业务编号',
+        default=None,
+        description='投递业务编号，用于把调度单绑定到实际下发的电子运单',
+    )
+    field_10: str | None = Field(
+        alias='送达回执号',
+        default=None,
+        description='可追查送达回执，仓库据此核销签收',
+    )
 
 
 class WaybillInput(Intake):
@@ -218,6 +228,21 @@ class WaybillInput(Intake):
     field_8: str | None = Field(
         alias='备注说明',
         default=None,
+    )
+    field_9: str | None = Field(
+        alias='业务编号',
+        default=None,
+        description='由调度投递带入，采购员可据此追溯实际下发的运单',
+    )
+    field_10: str | None = Field(
+        alias='运单编号',
+        default=None,
+        description='电子运单编号，例如 WAYB-0001',
+    )
+    field_11: str | None = Field(
+        alias='送达回执号',
+        default=None,
+        description='绑定的可追查送达回执',
     )
 
 
@@ -290,6 +315,11 @@ class ReceiptInput(Intake):
     field_8: str | None = Field(
         alias='备注说明',
         default=None,
+    )
+    field_9: str | None = Field(
+        alias='送达回执号',
+        default=None,
+        description='只能核销这张送达回执绑定的电子运单',
     )
 
 
